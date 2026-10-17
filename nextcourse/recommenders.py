@@ -219,7 +219,7 @@ def fit_als(spark, inter, implicit, rank, reg, alpha, iters, seed,
         ratings = ratings.withColumn("rating", F.lit(1.0))
     if offset:
         ratings = ratings.withColumn("rating", F.col("rating") - offset)
-    blocks = spark.sparkContext.defaultParallelism
+    blocks = min(spark.sparkContext.defaultParallelism, 8)
     model = ALS(
         userCol="user", itemCol="item", ratingCol="rating",
         rank=rank, regParam=reg, alpha=alpha, maxIter=iters,

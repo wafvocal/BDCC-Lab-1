@@ -137,7 +137,7 @@ def rules_frame(model, itemsets, n_baskets, catalog):
         for ante, cons in zip(rules["antecedent"], rules["consequent"])
     ]
     rules["n_rule"] = [counts[items] for items in whole]
-    rules["n_ante"] = rules["antecedent"].map(counts)
+    rules["n_ante"] = [counts[ante] for ante in rules["antecedent"]]
     rules["n_cons"] = rules["consequent"].map(
         lambda course: counts[(course,)]
     )

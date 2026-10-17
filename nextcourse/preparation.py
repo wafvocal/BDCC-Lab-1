@@ -50,7 +50,7 @@ def start_spark(app_name, master="local[*]", driver_memory="4g",
     -------
     pyspark.sql.SparkSession
     """
-    partitions = partitions or 2 * (os.cpu_count() or 1)
+    partitions = partitions or 8
     saved = None
     if jvm_log:
         os.makedirs(os.path.dirname(jvm_log) or ".", exist_ok=True)
