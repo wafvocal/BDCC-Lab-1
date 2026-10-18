@@ -248,18 +248,18 @@ def als_scorer(user_factors, item_factors):
 
 
 def rule_scorer(rules, inter):
-    """Score courses by the best rule that fires for each learner.
+    """Score courses by the best rule that applies to each learner.
 
-    A rule ``A -> c`` fires for a learner whose training history
+    A rule ``A -> c`` applies to a learner whose training history
     contains every course in ``A``. The score of ``c`` is the highest
-    confidence among the rules for ``c`` that fire; courses with no
-    firing rule score 0.
+    confidence among the rules for ``c`` that apply; courses with no
+    applicable rule score 0.
 
     Returns
     -------
     tuple
         ``(score, fired)`` where ``fired`` is the share of learners
-        with at least one firing rule.
+        with at least one applicable rule.
     """
     scores = np.zeros(inter.shape, dtype=np.float32)
     columns = inter.binary.tocsc()
