@@ -148,12 +148,14 @@ def shared_names(per_count, caps):
     right.set_xlabel("distinct courses reviewed under the name")
     right.set_ylabel("share of names (%)")
     for axis in (left, right):
-        for label, cap in caps.items():
+        ordered = sorted(caps.items(), key=lambda item: item[1],
+                         reverse=True)
+        for place, (label, cap) in enumerate(ordered):
             axis.axvline(cap + 0.5, color=MUTED, linewidth=1)
-            axis.annotate(label, (cap + 0.5, 0.98), xycoords=(
-                "data", "axes fraction"), ha="left", va="top",
-                fontsize=8, color=INK_SOFT, xytext=(3, 0),
-                textcoords="offset points")
+            axis.annotate(label, (cap + 0.5, 0.98 - 0.08 * place),
+                          xycoords=("data", "axes fraction"), ha="left",
+                          va="top", fontsize=8, color=INK_SOFT,
+                          xytext=(3, 0), textcoords="offset points")
     fig.tight_layout()
     return _save(fig, "fig2_shared_names")
 
@@ -423,7 +425,12 @@ def evaluation_views(views, models, name="fig10_evaluation_views"):
 
 
 def protocol_comparison(table, models, name="fig11_protocols"):
-    """Hit rate of each model across evaluation protocols.
+    """Dot chart of each model's hit rate under each protocol.
+
+    One row per protocol, one dot per model on a shared hit-rate
+    axis, so the order of the models can be read along each row.
+    Values are printed beside the dots, alternately above and below
+    the row so that close values stay legible.
 
     Parameters
     ----------
@@ -432,18 +439,30 @@ def protocol_comparison(table, models, name="fig11_protocols"):
     models : list
         Models to draw; the last is drawn in grey.
     """
-    fig, axis = plt.subplots(figsize=(8.4, 3.8))
-    positions = np.arange(len(table.columns))
+    protocols = list(table.columns)
+    fig, axis = plt.subplots(figsize=(8.4, 0.9 * len(protocols) + 1.3))
+    rows = np.arange(len(protocols))[::-1]
     palette = list(SERIES[:len(models) - 1]) + [MUTED]
+    shown = table.loc[models]
+    for row, protocol in zip(rows, protocols):
+        values = shown[protocol].to_numpy()
+        axis.hlines(row, values.min(), values.max(), color=GRID,
+                    linewidth=2, zorder=1)
+        for place, index in enumerate(np.argsort(values)):
+            offset = 9 if place % 2 == 0 else -15
+            axis.annotate(f"{values[index]:.3f}", (values[index], row),
+                          xytext=(0, offset), textcoords="offset points",
+                          ha="center", fontsize=8, color=INK_SOFT)
     for model, color in zip(models, palette):
-        values = table.loc[model].to_numpy()
-        axis.plot(positions, values, color=color, marker="o",
-                  markersize=5, markeredgecolor=SURFACE,
-                  markeredgewidth=1.5, label=model)
-    axis.set_xticks(positions, list(table.columns))
-    axis.set_xlim(-0.3, len(table.columns) - 0.7)
-    axis.set_ylabel("hit rate@10")
+        axis.scatter(shown.loc[model].to_numpy(), rows[:len(protocols)],
+                     s=64, color=color, edgecolor=SURFACE, linewidth=2,
+                     zorder=3, label=model)
+    axis.set_yticks(rows, protocols)
+    axis.set_ylim(rows.min() - 0.6, rows.max() + 0.6)
+    axis.grid(axis="y", visible=False)
+    axis.set_xlabel("hit rate@10")
     axis.set_title("Model order under each evaluation protocol")
-    axis.legend(loc="upper left", bbox_to_anchor=(1.01, 1.0))
+    axis.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2),
+                ncol=len(models), handletextpad=0.3, columnspacing=1.2)
     fig.tight_layout()
     return _save(fig, name)

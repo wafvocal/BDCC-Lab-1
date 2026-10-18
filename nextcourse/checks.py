@@ -1,6 +1,57 @@
-"""Sanity-check reporting used after each pipeline stage."""
+"""Sanity-check reporting and tidy value tables for the notebook."""
+
+import numbers
 
 import pandas as pd
+
+
+def format_value(value):
+    """Format one table value for display.
+
+    Whole numbers, including whole-valued floats such as counts that
+    pandas stored as floats, get thousands separators and no decimals;
+    other numbers get four decimals; anything else is shown as text.
+
+    Parameters
+    ----------
+    value : object
+
+    Returns
+    -------
+    str
+    """
+    if isinstance(value, bool):
+        return str(value)
+    if isinstance(value, numbers.Integral):
+        return f"{value:,}"
+    if isinstance(value, numbers.Real):
+        if float(value).is_integer():
+            return f"{int(value):,}"
+        return f"{value:.4f}"
+    return str(value)
+
+
+def tidy(values, name="value"):
+    """Table of mixed counts and shares with each value formatted.
+
+    Parameters
+    ----------
+    values : dict, pandas.Series or pandas.DataFrame
+        A mapping or Series becomes a one-column table named
+        ``name``; a DataFrame keeps its shape.
+    name : str
+        Column name for a mapping or Series.
+
+    Returns
+    -------
+    pandas.DataFrame
+        The same values as formatted strings.
+    """
+    if isinstance(values, pd.DataFrame):
+        table = values
+    else:
+        table = pd.Series(values, dtype=object).to_frame(name)
+    return table.apply(lambda column: column.map(format_value))
 
 
 def run_checks(checks, title):
@@ -26,6 +77,7 @@ def run_checks(checks, title):
         If any check failed; the message lists the failed names.
     """
     table = pd.DataFrame(checks, columns=["check", "observed", "passed"])
+    table["observed"] = table["observed"].map(format_value)
     table["status"] = table["passed"].map({True: "pass", False: "FAIL"})
     table = table.drop(columns="passed")
     print(title)

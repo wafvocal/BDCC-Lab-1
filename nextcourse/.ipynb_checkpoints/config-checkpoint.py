@@ -2,16 +2,20 @@
 
 Every tunable value in the notebook comes from :class:`Config`, so a
 rerun with different settings never requires editing the code cells.
-The data folder and the Spark master are read from environment
-variables and otherwise default to the shared folder on Jojie and to
-local mode on all cores.
+The data folder, the Spark master and the scratch folder are read
+from environment variables and otherwise default to the shared folder
+on Jojie, to local mode on all cores and to a private temporary folder
+outside the project, so no processed data are written next to the
+notebook.
 """
 
 import os
+import tempfile
 from dataclasses import dataclass, field
 
 DATA_ENV = "NEXTCOURSE_DATA"
 MASTER_ENV = "NEXTCOURSE_MASTER"
+WORK_ENV = "NEXTCOURSE_WORK"
 DEFAULT_DATA_DIR = "/mnt/data/public/coursera-reviews"
 DEFAULT_MASTER = "local[*]"
 
@@ -26,6 +30,16 @@ def _master():
     return os.environ.get(MASTER_ENV, DEFAULT_MASTER)
 
 
+def _work_dir():
+    """Return the scratch folder from the environment or a new one.
+
+    The default is a new folder in the system temporary directory,
+    readable only by the current user. The notebook deletes it at the
+    end of the run and when the kernel exits.
+    """
+    return os.environ.get(WORK_ENV) or tempfile.mkdtemp(prefix="nextcourse-")
+
+
 @dataclass(frozen=True)
 class Config:
     """Settings shared by every stage of the pipeline.
@@ -38,7 +52,8 @@ class Config:
     master : str
         Spark master URL, for example ``local[*]``.
     work_dir : str
-        Scratch folder for Parquet checkpoints (not submitted).
+        Scratch folder for the staged Parquet tables, ALS checkpoints
+        and the Spark log; deleted when the run ends.
     cut : float
         Percentile of distinct courses per name above which a name
         is treated as shared (0.99 removes the top 1 percent).
@@ -67,7 +82,7 @@ class Config:
         settings are searched.
     ranks, regs, alphas : tuple
         Starting ALS grid; ``regs`` and ``alphas`` are extended past
-        an edge when the best value lies on it.
+        an edge when the best value lies on it, ``ranks`` is fixed.
     max_extensions : int
         Most times one grid axis may be extended.
     als_iters : int
@@ -102,12 +117,13 @@ class Config:
     debias_draws : int
         Number of popularity-debiased test samples.
     demo_seed : int
-        Seed that picks the learner shown in the demonstration.
+        Seed that draws the test learner whose item CF list the
+        stand-alone recommender must reproduce.
     """
 
     data_dir: str = field(default_factory=_data_dir)
     master: str = field(default_factory=_master)
-    work_dir: str = "work"
+    work_dir: str = field(default_factory=_work_dir)
     cut: float = 0.99
     strict_cut: float = 0.95
     min_courses: int = 2

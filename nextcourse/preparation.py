@@ -34,7 +34,8 @@ def start_spark(app_name, master="local[*]", driver_memory="4g",
     driver_memory : str
         JVM heap for the driver, for example ``"4g"``.
     partitions : int, optional
-        Shuffle partitions; defaults to twice the number of cores
+        Shuffle partitions; defaults to 8, which suits this data on one
+        machine
         instead of Spark's default of 200, which is oversized for a
         dataset of this size on one machine.
     checkpoint_dir : str, optional
