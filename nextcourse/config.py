@@ -124,6 +124,28 @@ class Config:
     demo_seed : int
         Seed that draws the test learner whose item CF list the
         stand-alone recommender must reproduce.
+    star_scale : tuple
+        Lowest and highest star a review can give.
+    top_course_share : float
+        Share of the most-reviewed courses whose share of all reviews
+        is reported as a measure of concentration.
+    text_quantiles : tuple
+        Quantiles of the number of words per review text that are
+        reported.
+    quantile_accuracy : int
+        Accuracy of Spark's approximate percentiles; larger is more
+        exact.
+    constant_rater_courses : int
+        Fewest courses a learner needs for the second share of
+        learners who give every course the same star.
+    history_edges : tuple
+        Upper ends of the history-length bands; the last band holds
+        every longer history, so ``(1, 2, 4)`` gives 1, 2, 3-4 and 5+.
+    rescored_settings : int
+        Best implicit ALS settings rescored on the evaluated learners.
+    check_rules : int
+        Single-antecedent rules whose p-values are cross-checked
+        against SciPy's Fisher test.
     """
 
     data_dir: str = field(default_factory=_data_dir)
@@ -161,3 +183,11 @@ class Config:
     debias_share: float = 0.2
     debias_draws: int = 10
     demo_seed: int = 2026
+    star_scale: tuple = (1, 5)
+    top_course_share: float = 0.1
+    text_quantiles: tuple = (0.5, 0.9)
+    quantile_accuracy: int = 100000
+    constant_rater_courses: int = 3
+    history_edges: tuple = (1, 2, 4)
+    rescored_settings: int = 3
+    check_rules: int = 25

@@ -400,6 +400,7 @@ def rule_significance(rules, counts, n_baskets):
                 hits = counts[tuple(sorted(parent + (cons,)))]
             else:
                 population, hits = n_baskets, counts[(cons,)]
+            # Chance of at least `whole` reviewers of the consequent
             values.append(hypergeom.sf(whole - 1, population, hits, drawn))
         association[row] = values[0]
         productive[row] = max(values)

@@ -81,6 +81,7 @@ def paired_permutation(first, second, n_perm, seed, chunk=250):
     extreme = 0
     for start in range(0, n_perm, chunk):
         size = min(chunk, n_perm - start)
+        # Each row flips the sign of every learner's difference
         signs = rng.choice((-1.0, 1.0), size=(size, len(diff)))
         extreme += int((np.abs(signs @ diff / len(diff)) >= observed).sum())
     return diff.mean(), (extreme + 1) / (n_perm + 1)

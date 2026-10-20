@@ -18,6 +18,8 @@ FAMILIES = {
     "Association rules": ("Association rules",),
 }
 BASELINE = "Popularity baseline"
+# A rule needs at least two learners to be a pattern, not one history
+SMALLEST_COUNT = 2
 PLANNED = {
     "popularity": "Popularity baseline",
     "rules": "Association rules",
@@ -48,6 +50,31 @@ def family_leaders(summary):
             leaders.append(name)
             covered.add(family)
     return leaders + [BASELINE]
+
+
+def length_bands(lengths, edges):
+    """Band label of each history length, such as 1, 2, 3-4 and 5+.
+
+    Parameters
+    ----------
+    lengths : numpy.ndarray
+        Number of training courses of each learner.
+    edges : tuple of int
+        Upper end of every band but the last, in increasing order; the
+        last band holds every longer history.
+
+    Returns
+    -------
+    tuple
+        ``(labels, order)``: the band label of each learner and the
+        band labels from the shortest to the longest histories.
+    """
+    bounds = [0, *edges]
+    order = [str(high) if high - low == 1 else f"{low + 1}-{high}"
+             for low, high in zip(bounds[:-1], bounds[1:])]
+    order.append(f"{edges[-1] + 1}+")
+    labels = pd.cut(lengths, [*bounds, np.inf], labels=order)
+    return np.asarray(labels.astype(str)), order
 
 
 def prepare_split(clean, cut, cfg):
@@ -370,13 +397,14 @@ def _tune_rules(baskets, inter, rows, cols, cfg, records):
             value = best_count if axis is counts else best_conf
             if len(axis) < 2 or value not in (axis[0], axis[-1]):
                 break
+            # One geometric step past the edge: 10, 20 -> 5 or 40
             if value == axis[0]:
                 step = axis[0] * axis[0] / axis[1]
             else:
                 step = axis[-1] * axis[-1] / axis[-2]
             if axis is counts:
                 step = int(round(step))
-                if step < 2 or step in axis:
+                if step < SMALLEST_COUNT or step in axis:
                     break
             if step < axis[0]:
                 axis.insert(0, step)
@@ -414,6 +442,7 @@ def _coarse_to_fine(evaluate, cfg, alphas, ranks):
             value = best[1] if axis_name == "reg" else best[2]
             if len(axis) < 2 or value not in (axis[0], axis[-1]):
                 break
+            # One geometric step past the edge: 10, 100 -> 1000
             if value == axis[-1]:
                 axis.append(axis[-1] * axis[-1] / axis[-2])
                 new_value = axis[-1]

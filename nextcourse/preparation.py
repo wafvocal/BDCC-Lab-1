@@ -168,6 +168,7 @@ def stage_raw(reviews, path):
     """
     fingerprint = F.xxhash64(*[F.col(name) for name in reviews.columns])
     stripped = F.trim(F.col("reviews"))
+    # Words in the text; 0 when it is null or blank
     words = F.when(stripped.isNull() | (stripped == ""), 0).otherwise(
         F.size(F.split(stripped, r"\s+"))
     )

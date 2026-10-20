@@ -13,6 +13,10 @@ import scipy.sparse as sp
 from pyspark.ml.recommendation import ALS
 from pyspark.sql import functions as F
 
+# Scores equal to this many decimals count as ties, so rounding noise in
+# the matrix products never decides the order of two courses
+SCORE_DECIMALS = 10
+
 
 class Interactions:
     """Index maps and sparse matrices built from a training table.
@@ -148,6 +152,7 @@ def keep_neighbors(similarity, neighbors):
     if neighbors <= 0 or neighbors >= similarity.shape[1]:
         return similarity
     pruned = np.zeros_like(similarity)
+    # Columns of the largest entries of each row, in any order
     top = np.argpartition(-similarity, neighbors - 1, axis=1)
     top = top[:, :neighbors]
     rows = np.arange(similarity.shape[0])[:, None]
@@ -336,7 +341,9 @@ def top_k(score, inter, k, batch, rows=None):
         seen_rows, seen_cols = inter.binary[block_rows].nonzero()
         block[seen_rows, seen_cols] = -np.inf
         tie = np.broadcast_to(inter.pop_rank, block.shape)
-        order = np.lexsort((tie, -np.round(block, 10)), axis=-1)[:, :k]
+        # Highest score first; equal scores go to the more popular course
+        order = np.lexsort((tie, -np.round(block, SCORE_DECIMALS)),
+                           axis=-1)[:, :k]
         stop = start + len(block_rows)
         recs[start:stop] = order
         top_scores[start:stop] = np.take_along_axis(block, order, axis=1)
@@ -403,5 +410,6 @@ def recommend_for(course_ids, inter, similarity, k):
     known = known[known >= 0]
     scores = similarity[known].sum(axis=0)
     scores[known] = -np.inf
-    order = np.lexsort((inter.pop_rank, -np.round(scores, 10)))[:k]
+    order = np.lexsort((inter.pop_rank,
+                        -np.round(scores, SCORE_DECIMALS)))[:k]
     return order, scores[order], known
