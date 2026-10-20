@@ -1,4 +1,4 @@
-"""Orchestration shared by the main run and the robustness reruns.
+"""Orchestration shared by the main run and the reliability reruns.
 
 The same functions produce the main results, the stricter
 identity-cut rerun and the global time split, so the three sets of
