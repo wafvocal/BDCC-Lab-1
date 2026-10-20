@@ -140,8 +140,10 @@ def item_cosine(matrix, row_normalize=False):
 def keep_neighbors(similarity, neighbors):
     """Keep each course's ``neighbors`` most similar courses.
 
-    Row ``j`` keeps its largest ``neighbors`` entries and the rest
-    are set to zero; ``neighbors = 0`` keeps the full matrix.
+    Row ``i`` keeps its largest ``neighbors`` entries, so course
+    ``j`` stays a neighbor of ``i`` only when it is among the most
+    similar courses to ``i``; the rest are set to zero.
+    ``neighbors = 0`` keeps the full matrix.
     """
     if neighbors <= 0 or neighbors >= similarity.shape[1]:
         return similarity
@@ -248,42 +250,53 @@ def als_scorer(user_factors, item_factors):
 
 
 def rule_scorer(rules, inter):
-    """Score courses by the best rule that applies to each learner.
+    """Score courses by the most confident rule that applies.
 
     A rule ``A -> c`` applies to a learner whose training history
     contains every course in ``A``. The score of ``c`` is the highest
-    confidence among the rules for ``c`` that apply; courses with no
-    applicable rule score 0.
+    confidence among the applicable rules for ``c``; courses with no
+    applicable rule score 0. Rules are grouped by antecedent, so the
+    learners who hold an antecedent are found once for all of its
+    consequents.
+
+    Parameters
+    ----------
+    rules : pandas.DataFrame
+        Columns ``antecedent`` (tuple of course ids), ``consequent``
+        and ``confidence``.
+    inter : Interactions
 
     Returns
     -------
     tuple
-        ``(score, fired)`` where ``fired`` is the share of learners
-        with at least one applicable rule.
+        ``(score, applicable)`` where ``applicable`` is the share of
+        learners with at least one applicable rule for a course
+        outside their history.
     """
     scores = np.zeros(inter.shape, dtype=np.float32)
     columns = inter.binary.tocsc()
     item_pos = inter.item_index
-    for ante, cons, conf in zip(
-        rules["antecedent"], rules["consequent"], rules["confidence"]
-    ):
+    for ante, group in rules.groupby("antecedent", sort=False):
         ante_idx = item_pos.get_indexer(list(ante))
-        cons_idx = item_pos.get_indexer([cons])[0]
-        if cons_idx < 0 or (ante_idx < 0).any():
+        cons_idx = item_pos.get_indexer(group["consequent"])
+        known = cons_idx >= 0
+        if (ante_idx < 0).any() or not known.any():
             continue
+        # Learners whose history holds every course of the antecedent
         has_all = np.asarray(columns[:, ante_idx].sum(axis=1)).ravel()
         users = np.flatnonzero(has_all == len(ante_idx))
-        current = scores[users, cons_idx]
-        scores[users, cons_idx] = np.maximum(current, conf)
+        block = np.ix_(users, cons_idx[known])
+        confidence = group["confidence"].to_numpy(np.float32)[known]
+        scores[block] = np.maximum(scores[block], confidence)
     fresh = scores > 0
     history_rows, history_cols = inter.binary.nonzero()
     fresh[history_rows, history_cols] = False
-    fired = fresh.any(axis=1).mean()
+    applicable = fresh.any(axis=1).mean()
 
     def score(rows):
         """Precomputed rule scores for the learners in ``rows``."""
         return scores[rows]
-    return score, fired
+    return score, applicable
 
 
 def top_k(score, inter, k, batch, rows=None):
@@ -291,8 +304,9 @@ def top_k(score, inter, k, batch, rows=None):
 
     Courses already in the learner's training history are excluded.
     Ties in the score, including the many exact zeros of sparse
-    models, are broken by popularity rank, so every model falls back
-    to the same popular courses when it has no evidence.
+    models, are broken by popularity rank, so a model that has no
+    evidence for a position fills it with the most popular unseen
+    course.
 
     Parameters
     ----------
@@ -366,8 +380,8 @@ def recommend_for(course_ids, inter, similarity, k):
 
     This scores a learner who is not in the training data, for
     example a new learner who names the courses they have finished.
-    Unknown course ids are ignored; ties and empty evidence fall back
-    to popularity, exactly as in :func:`top_k`.
+    Unknown course ids are ignored; ties and positions without
+    evidence are filled by popularity, exactly as in :func:`top_k`.
 
     Parameters
     ----------

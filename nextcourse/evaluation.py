@@ -9,25 +9,6 @@ import numpy as np
 import pandas as pd
 
 
-def target_columns(inter, targets):
-    """Column position of each learner's held-out course.
-
-    Parameters
-    ----------
-    inter : Interactions
-    targets : pandas.Series
-        Held-out course id indexed by learner name.
-
-    Returns
-    -------
-    numpy.ndarray
-        One position per row of ``inter``; ``-1`` when the course
-        never appears in training and so cannot be recommended.
-    """
-    aligned = targets.reindex(inter.users)
-    return inter.item_index.get_indexer(aligned.to_numpy())
-
-
 def hit_positions(recs, target_cols, valid=None):
     """Rank position (0-based) of the target in each list, or -1.
 
@@ -36,7 +17,9 @@ def hit_positions(recs, target_cols, valid=None):
     recs : numpy.ndarray
         ``(n_users, k)`` course positions from ``top_k``.
     target_cols : numpy.ndarray
-        Output of :func:`target_columns`.
+        Column position of each learner's held-out course, ``-1``
+        when the course never appears in training (see
+        :func:`nextcourse.study.target_rows`).
     valid : numpy.ndarray, optional
         Boolean ``(n_users, k)`` mask; positions marked ``False``
         (for example, popularity fill) do not count as hits.

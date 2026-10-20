@@ -86,6 +86,27 @@ def mine_rules(train, catalog, cfg):
     return itemsets, rules, n_baskets
 
 
+def recommender_rules(train, setting):
+    """Rules for the rule recommender at tuned thresholds.
+
+    Parameters
+    ----------
+    train : pyspark.sql.DataFrame
+        Training reviews of one protocol.
+    setting : dict
+        ``min_count`` and ``min_conf`` chosen by :func:`tune`.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Output of :func:`mining.rule_list`.
+    """
+    model, _ = mining.mine_itemsets(mining.make_baskets(train),
+                                    setting["min_count"],
+                                    setting["min_conf"])
+    return mining.rule_list(model)
+
+
 def target_rows(inter, targets):
     """Row positions and target columns for a table of held-out rows.
 
@@ -141,7 +162,9 @@ def score_models(spark, inter, targets, rules, params, cfg, factors=None):
     targets : pandas.DataFrame
         One held-out course per evaluated learner.
     rules : pandas.DataFrame
-        Association rules mined from the same training table.
+        Association rules mined from the same training table at the
+        tuned thresholds (columns ``antecedent``, ``consequent`` and
+        ``confidence``).
     params : dict
         Tuned settings from :func:`tune`.
     cfg : Config
@@ -157,7 +180,8 @@ def score_models(spark, inter, targets, rules, params, cfg, factors=None):
         ``per_user`` (model name to ``(hit, ndcg)``), ``evidence``
         (same for the no-fill variants), ``lists`` (model name to
         top-k lists), ``similarity`` (binary item CF similarity),
-        ``rule_scores`` (scorer), ``factors`` and ``fired``.
+        ``rule_score`` (scorer), ``factors`` and ``applicable`` (share
+        of learners with at least one applicable rule).
     """
     rows, cols = target_rows(inter, targets)
     if factors is None:
@@ -167,7 +191,7 @@ def score_models(spark, inter, targets, rules, params, cfg, factors=None):
                                **_with_alpha(params[model]))
             for model in ("als_implicit", "als_explicit")
         }
-    rule_score, fired = rec.rule_scorer(rules, inter)
+    rule_score, applicable = rec.rule_scorer(rules, inter)
     binary_score, similarity = rec.item_cf_scorer(
         inter.binary, params["neighbors_binary"]
     )
@@ -192,7 +216,8 @@ def score_models(spark, inter, targets, rules, params, cfg, factors=None):
             evidence[name] = result["evidence_only"]
     return {"rows": rows, "targets": cols, "per_user": per_user,
             "evidence": evidence, "lists": lists, "similarity": similarity,
-            "rule_score": rule_score, "factors": factors, "fired": fired}
+            "rule_score": rule_score, "factors": factors,
+            "applicable": applicable}
 
 
 def run_protocol(spark, train, test, rules, params, cfg):
@@ -208,10 +233,13 @@ def run_protocol(spark, train, test, rules, params, cfg):
     return run
 
 
-def tune(spark, inter, targets, cfg, rating_track=True):
-    """Coarse-to-fine search for item CF and ALS settings.
+def tune(spark, inter, targets, cfg, baskets, rating_track=True):
+    """Coarse-to-fine search for rule, item CF and ALS settings.
 
-    Item CF tries every neighborhood size. Each ALS model first
+    Item CF tries every neighborhood size. The rule recommender
+    searches its support count and minimum confidence on a grid whose
+    axes are extended past an edge, as described below for ALS. Each
+    ALS model first
     searches regularization (and, for implicit ALS, the confidence
     scale) at ``cfg.grid_rank``; when the best value sits on the edge
     of its axis, the axis is extended geometrically, up to
@@ -229,6 +257,9 @@ def tune(spark, inter, targets, cfg, rating_track=True):
     targets : pandas.DataFrame
         Held-out courses of the tuning learners.
     cfg : Config
+    baskets : pyspark.sql.DataFrame
+        Training baskets of the same learners
+        (:func:`mining.make_baskets`), mined for the rule grid.
     rating_track : bool
         Also tune explicit ALS on centered stars for RMSE.
 
@@ -236,7 +267,8 @@ def tune(spark, inter, targets, cfg, rating_track=True):
     -------
     dict
         ``grid`` (every setting tried), ``params`` (best setting per
-        model), ``factors`` (ALS factors of the best setting of each
+        model), ``rules`` (rule table of the best rule setting),
+        ``factors`` (ALS factors of the best setting of each
         ALS model) and ``implicit_factors`` (factors of every implicit
         ALS setting tried, keyed by ``(rank, reg, alpha)``).
     """
@@ -248,6 +280,7 @@ def tune(spark, inter, targets, cfg, rating_track=True):
             hit, ndcg = validation_scores(score, inter, rows, cols, cfg)
             records.append({"model": f"item_cf_{kind}", "neighbors": size,
                             "hit_rate": hit, "ndcg": ndcg})
+    best_rules = _tune_rules(baskets, inter, rows, cols, cfg, records)
     store = {}
     tracks = [("als_implicit", True, 0.0), ("als_explicit", False, 0.0)]
     if rating_track:
@@ -285,8 +318,77 @@ def tune(spark, inter, targets, cfg, rating_track=True):
                                  setting.get("alpha", 1.0))]
     implicit = {key[1:]: factors for key, factors in store.items()
                 if key[0] == "als_implicit"}
-    return {"grid": grid, "params": params, "factors": keep,
-            "implicit_factors": implicit}
+    return {"grid": grid, "params": params, "rules": best_rules,
+            "factors": keep, "implicit_factors": implicit}
+
+
+def _tune_rules(baskets, inter, rows, cols, cfg, records):
+    """Search the support count and minimum confidence of the rules.
+
+    Every count of ``cfg.rule_counts`` is combined with every
+    confidence of ``cfg.rule_confs``. FP-Growth runs once per count at
+    the lowest confidence, and higher confidences filter that table.
+    When the best value of an axis lies on its edge, the axis is
+    extended by one geometric step, at most ``cfg.max_extensions``
+    times; counts are rounded to whole learners and never fall below
+    2. Ties in hit rate and NDCG go to the larger count and then the
+    larger confidence, that is, to the smaller rule set.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Rules of the best setting (:func:`mining.rule_list`).
+    """
+    tables, scores = {}, {}
+
+    def visit(count, conf):
+        """Score one pair of thresholds once and cache the result."""
+        key = (count, conf)
+        if key in scores:
+            return scores[key]
+        table, floor = tables.get(count, (None, None))
+        if table is None or conf < floor:
+            model, _ = mining.mine_itemsets(baskets, count, conf)
+            table, floor = mining.rule_list(model), conf
+            tables[count] = (table, floor)
+        part = table[table["confidence"] >= conf]
+        score, _ = rec.rule_scorer(part, inter)
+        hit, ndcg = validation_scores(score, inter, rows, cols, cfg)
+        records.append({"model": "rules", "min_count": count,
+                        "min_conf": conf, "rules": len(part),
+                        "hit_rate": hit, "ndcg": ndcg})
+        scores[key] = (hit, ndcg, count, conf)
+        return scores[key]
+
+    counts, confs = sorted(cfg.rule_counts), sorted(cfg.rule_confs)
+    for count in counts:
+        for conf in confs:
+            visit(count, conf)
+    for axis in (counts, confs):
+        for _ in range(cfg.max_extensions):
+            _, _, best_count, best_conf = max(scores.values())
+            value = best_count if axis is counts else best_conf
+            if len(axis) < 2 or value not in (axis[0], axis[-1]):
+                break
+            if value == axis[0]:
+                step = axis[0] * axis[0] / axis[1]
+            else:
+                step = axis[-1] * axis[-1] / axis[-2]
+            if axis is counts:
+                step = int(round(step))
+                if step < 2 or step in axis:
+                    break
+            if step < axis[0]:
+                axis.insert(0, step)
+            else:
+                axis.append(step)
+            if axis is counts:
+                visit(step, best_conf)
+            else:
+                visit(best_count, step)
+    _, _, best_count, best_conf = max(scores.values())
+    table, _ = tables[best_count]
+    return table[table["confidence"] >= best_conf].reset_index(drop=True)
 
 
 def _coarse_to_fine(evaluate, cfg, alphas, ranks):
@@ -330,6 +432,9 @@ def _coarse_to_fine(evaluate, cfg, alphas, ranks):
 def _ranked(grid, model):
     """Rows of one model, best first, with a deterministic order."""
     part = grid[grid["model"] == model]
+    if model == "rules":
+        return part.sort_values(["hit_rate", "ndcg", "min_count",
+                                 "min_conf"], ascending=False)
     if model == "als_explicit_rmse":
         return part.sort_values(["rmse", "rank", "reg"])
     columns = ["hit_rate", "ndcg"]
@@ -345,6 +450,9 @@ def _best_params(grid):
     for kind in ("binary", "stars"):
         best = _ranked(grid, f"item_cf_{kind}").iloc[0]
         params[f"neighbors_{kind}"] = int(best["neighbors"])
+    best = _ranked(grid, "rules").iloc[0]
+    params["rules"] = {"min_count": int(best["min_count"]),
+                       "min_conf": float(best["min_conf"])}
     for model in ("als_implicit", "als_explicit", "als_explicit_rmse"):
         part = _ranked(grid, model)
         if len(part):

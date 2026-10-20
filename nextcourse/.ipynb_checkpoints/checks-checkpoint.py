@@ -1,5 +1,6 @@
 """Sanity-check reporting and tidy value tables for the notebook."""
 
+import math
 import numbers
 
 import pandas as pd
@@ -10,7 +11,8 @@ def format_value(value):
 
     Whole numbers, including whole-valued floats such as counts that
     pandas stored as floats, get thousands separators and no decimals;
-    other numbers get four decimals; anything else is shown as text.
+    other numbers get four decimals; a missing number (NaN) is shown
+    as an empty cell; anything else is shown as text.
 
     Parameters
     ----------
@@ -25,6 +27,8 @@ def format_value(value):
     if isinstance(value, numbers.Integral):
         return f"{value:,}"
     if isinstance(value, numbers.Real):
+        if math.isnan(value):
+            return ""
         if float(value).is_integer():
             return f"{int(value):,}"
         return f"{value:.4f}"

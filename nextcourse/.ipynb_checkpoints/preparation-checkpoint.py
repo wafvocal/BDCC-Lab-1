@@ -19,6 +19,14 @@ COURSE_SCHEMA = (
 )
 DATE_FORMAT = "MMM d, yyyy"
 KEY = ["reviewers", "course_id"]
+# Every genuine reviewer name in the file starts with this byline
+NAME_PREFIX = "By "
+# Strings that pandas.read_csv treats as missing by default
+PANDAS_NA_STRINGS = (
+    "", "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN", "-nan",
+    "1.#IND", "1.#QNAN", "<NA>", "N/A", "NA", "NULL", "NaN", "None", "n/a",
+    "nan", "null",
+)
 
 
 def start_spark(app_name, master="local[*]", driver_memory="4g",
@@ -35,9 +43,7 @@ def start_spark(app_name, master="local[*]", driver_memory="4g",
         JVM heap for the driver, for example ``"4g"``.
     partitions : int, optional
         Shuffle partitions; defaults to 8, which suits this data on one
-        machine
-        instead of Spark's default of 200, which is oversized for a
-        dataset of this size on one machine.
+        machine better than Spark's default of 200.
     checkpoint_dir : str, optional
         Folder for RDD checkpoints. ALS writes a checkpoint every 10
         iterations when one is set, which keeps the lineage of long
@@ -138,9 +144,10 @@ def stage_raw(reviews, path):
     The CSV file can only be parsed by one task because a record may
     span several lines, so every pass over it is serial. This function
     reads it once, keeps the columns the study needs plus a 64-bit
-    hash of all five original columns, and writes the result to
-    Parquet. Later steps count, profile and deduplicate the Parquet
-    copy in parallel without the review text.
+    hash of all five original columns and three facts about the
+    review text, and writes the result to Parquet. Later steps count,
+    profile and deduplicate the Parquet copy in parallel without the
+    text itself.
 
     Parameters
     ----------
@@ -153,13 +160,25 @@ def stage_raw(reviews, path):
     -------
     pyspark.sql.DataFrame
         The staged table read back from ``path`` with columns
-        ``row_hash``, ``reviewers``, ``course_id``, ``rating`` and
-        ``date_reviews``.
+        ``row_hash``, ``reviewers``, ``course_id``, ``rating``,
+        ``date_reviews``, ``text_null`` (the text is null),
+        ``words`` (whitespace-separated words in the text, 0 when it
+        is null or blank) and ``na_string`` (the text is one of the
+        strings that pandas reads as missing by default).
     """
     fingerprint = F.xxhash64(*[F.col(name) for name in reviews.columns])
+    stripped = F.trim(F.col("reviews"))
+    words = F.when(stripped.isNull() | (stripped == ""), 0).otherwise(
+        F.size(F.split(stripped, r"\s+"))
+    )
     (
-        reviews.select(fingerprint.alias("row_hash"), "reviewers",
-                       "course_id", "rating", "date_reviews")
+        reviews.select(
+            fingerprint.alias("row_hash"), "reviewers", "course_id",
+            "rating", "date_reviews",
+            F.col("reviews").isNull().alias("text_null"),
+            words.alias("words"),
+            F.col("reviews").isin(*PANDAS_NA_STRINGS).alias("na_string"),
+        )
         .write.mode("overwrite").parquet(path)
     )
     return reviews.sparkSession.read.parquet(path)

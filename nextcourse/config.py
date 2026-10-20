@@ -69,9 +69,10 @@ class Config:
         Share of learners, chosen by a seeded hash of the name, whose
         held-out course is used for tuning and never for testing.
     min_count : int
-        Absolute support threshold for itemsets and sequences.
+        Absolute support threshold of the reported itemsets, rules
+        and sequences (RQ1) and of the rule reliability tests.
     min_conf : float
-        Lowest confidence kept when generating association rules.
+        Lowest confidence of the reported association rules.
     max_pattern_len : int
         Most courses in one sequential pattern returned by PrefixSpan.
     neighbors : tuple
@@ -83,6 +84,10 @@ class Config:
     ranks, regs, alphas : tuple
         Starting ALS grid; ``regs`` and ``alphas`` are extended past
         an edge when the best value lies on it, ``ranks`` is fixed.
+    rule_counts, rule_confs : tuple
+        Starting grid of support counts and minimum confidences for
+        the rule recommender; like the ALS axes, an axis is extended
+        past an edge when the best value lies on it.
     max_extensions : int
         Most times one grid axis may be extended.
     als_iters : int
@@ -138,6 +143,8 @@ class Config:
     ranks: tuple = (16, 32, 64)
     regs: tuple = (0.1, 1.0, 10.0, 100.0)
     alphas: tuple = (1.0, 10.0, 40.0)
+    rule_counts: tuple = (5, 10, 20, 50)
+    rule_confs: tuple = (0.01, 0.05, 0.1)
     max_extensions: int = 2
     als_iters: int = 15
     check_seeds: tuple = (7, 2024)

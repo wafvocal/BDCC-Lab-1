@@ -162,6 +162,33 @@ def rules_frame(model, itemsets, n_baskets, catalog):
     return rules
 
 
+def rule_list(model):
+    """Antecedent, consequent and confidence of every mined rule.
+
+    This is the light form of the rules that the rule recommender
+    needs; :func:`rules_frame` adds counts, checks and names for the
+    rules reported in the notebook.
+
+    Parameters
+    ----------
+    model : FPGrowthModel
+
+    Returns
+    -------
+    pandas.DataFrame
+        Columns ``antecedent`` (sorted tuple), ``consequent`` and
+        ``confidence``.
+    """
+    rules = model.associationRules.select(
+        "antecedent", "consequent", "confidence"
+    ).toPandas()
+    rules["antecedent"] = rules["antecedent"].map(
+        lambda row: tuple(sorted(row))
+    )
+    rules["consequent"] = rules["consequent"].map(lambda row: row[0])
+    return rules
+
+
 def make_sequences(train):
     """Order each learner's training courses by review date.
 

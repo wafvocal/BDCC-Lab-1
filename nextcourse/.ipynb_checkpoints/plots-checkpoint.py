@@ -66,6 +66,115 @@ def _bars(axis, labels, values, color=SERIES[0], width=0.6):
     return positions
 
 
+def _stage_box(axis, center, size, title, lines, edge):
+    """Draw one pipeline stage as a rounded box with a title."""
+    from matplotlib.patches import FancyBboxPatch
+    left, bottom = center[0] - size[0] / 2, center[1] - size[1] / 2
+    axis.add_patch(FancyBboxPatch(
+        (left, bottom), size[0], size[1],
+        boxstyle="round,pad=0,rounding_size=0.12", facecolor="white",
+        edgecolor=edge, linewidth=1.6,
+    ))
+    top = bottom + size[1]
+    axis.text(left + 0.15, top - 0.2, title, ha="left", va="top",
+              fontsize=9.5, fontweight="bold", color=INK)
+    axis.text(left + 0.15, top - 0.62, "\n".join(lines), ha="left",
+              va="top", fontsize=8, color=INK_SOFT, linespacing=1.45)
+
+
+def _connector(axis, points, label=None):
+    """Draw an arrow along a polyline of data coordinates."""
+    xs, ys = zip(*points)
+    axis.plot(xs, ys, color=INK_SOFT, linewidth=1.2)
+    axis.annotate("", xy=points[-1], xytext=points[-2],
+                  arrowprops={"arrowstyle": "-|>", "color": INK_SOFT,
+                              "linewidth": 1.2, "shrinkA": 0,
+                              "shrinkB": 0})
+    if label:
+        middle = ((xs[-2] + xs[-1]) / 2, (ys[-2] + ys[-1]) / 2)
+        axis.annotate(label, middle, xytext=(0, 4),
+                      textcoords="offset points", ha="center",
+                      va="bottom", fontsize=7.5, color=INK_SOFT)
+
+
+def pipeline_diagram(cfg):
+    """Diagram of the seven stages of the study (Figure 1).
+
+    The top row prepares the data and the bottom row answers the
+    three research questions. Thresholds shown in the boxes are read
+    from ``cfg``, so the diagram always matches the settings of the
+    run.
+
+    Parameters
+    ----------
+    cfg : Config
+        Run settings; the identity cut, minimum history, tuning share,
+        list length, support count and time quantile are shown.
+    """
+    fig, axis = plt.subplots(figsize=(10, 4.3))
+    axis.set_xlim(0, 10)
+    axis.set_ylim(0, 4.3)
+    axis.axis("off")
+    size, top_y, low_y = (2.2, 1.5), 3.35, 0.95
+    top_x = (1.25, 3.75, 6.25, 8.75)
+    low_x = (1.75, 5.0, 8.25)
+    low_size = (2.5, 1.5)
+    data_stages = [
+        ("1  Raw files", ["reviews: name, course,", "star, date and text;",
+                          "catalog: course and", "institution"]),
+        ("2  Staging and cleaning", ["one CSV pass to Parquet",
+                                     "with a 64-bit row hash;",
+                                     "copies removed, nulls",
+                                     "and ranges checked"]),
+        ("3  Identity filter", ["names with a repeated",
+                                "course or more courses",
+                                f"than the {cfg.cut:.0%} quantile;",
+                                f"keep {cfg.min_courses}+ courses"]),
+        ("4  Leave-latest-out", ["latest review held out;",
+                                 f"{cfg.tune_share:.0%} of learners tune",
+                                 "settings, the rest are",
+                                 "evaluated"]),
+    ]
+    for center_x, (title, lines) in zip(top_x, data_stages):
+        _stage_box(axis, (center_x, top_y), size, title, lines, MUTED)
+    question_stages = [
+        ("5  Patterns (RQ1)", ["FP-Growth itemsets and rules",
+                               f"(support {cfg.min_count}+ learners);",
+                               "PrefixSpan orders; within vs.",
+                               "cross-institution"], SERIES[0]),
+        ("6  Recommenders (RQ2)", ["popularity, rules, item CF,",
+                                   "ALS; settings tuned on",
+                                   f"held-out courses; top-{cfg.k} lists,",
+                                   "hit rate, NDCG, paired tests"],
+         SERIES[1]),
+        ("7  Reliability (RQ3)", ["Fisher tests and stability;",
+                                  "strict identity cut;",
+                                  "imbalance corrections;",
+                                  f"time split at the {cfg.time_quantile:.0%}"
+                                  " quantile"], SERIES[2]),
+    ]
+    for center_x, (title, lines, edge) in zip(low_x, question_stages):
+        _stage_box(axis, (center_x, low_y), low_size, title, lines, edge)
+    half = size[0] / 2
+    for start, stop in zip(top_x[:-1], top_x[1:]):
+        _connector(axis, [(start + half, top_y), (stop - half, top_y)])
+    bus_y = (top_y - size[1] / 2 + low_y + low_size[1] / 2) / 2
+    _connector(axis, [(top_x[-1], top_y - size[1] / 2),
+                      (top_x[-1], bus_y), (low_x[0], bus_y),
+                      (low_x[0], low_y + low_size[1] / 2)])
+    _connector(axis, [(low_x[1], bus_y),
+                      (low_x[1], low_y + low_size[1] / 2)])
+    low_half = low_size[0] / 2
+    _connector(axis, [(low_x[0] + low_half, low_y),
+                      (low_x[1] - low_half, low_y)], "rules")
+    _connector(axis, [(low_x[1] + low_half, low_y),
+                      (low_x[2] - low_half, low_y)], "checks")
+    axis.set_title("Pipeline of the study: data preparation (top) and "
+                   "the three research questions (bottom)")
+    fig.tight_layout()
+    return _save(fig, "fig1_pipeline")
+
+
 def data_profile(copies, ratings, yearly, course_counts):
     """Four-panel overview of the raw review log.
 
@@ -118,7 +227,7 @@ def data_profile(copies, ratings, yearly, course_counts):
                        xytext=(8, -14), textcoords="offset points",
                        fontsize=8.5, color=INK)
     fig.tight_layout()
-    return _save(fig, "fig1_data_profile")
+    return _save(fig, "fig2_data_profile")
 
 
 def shared_names(per_count, caps):
@@ -157,7 +266,7 @@ def shared_names(per_count, caps):
                           va="top", fontsize=8, color=INK_SOFT,
                           xytext=(3, 0), textcoords="offset points")
     fig.tight_layout()
-    return _save(fig, "fig2_shared_names")
+    return _save(fig, "fig3_shared_names")
 
 
 def history_lengths(lengths):
@@ -173,7 +282,7 @@ def history_lengths(lengths):
                   va="bottom", fontsize=8, color=INK_SOFT,
                   xytext=(0, 2), textcoords="offset points")
     fig.tight_layout()
-    return _save(fig, "fig3_history_lengths")
+    return _save(fig, "fig4_history_lengths")
 
 
 def rule_lift(rules, n_baskets):
@@ -202,7 +311,7 @@ def rule_lift(rules, n_baskets):
     axis.set_ylabel("lift (log)")
     axis.legend(loc="lower left")
     fig.tight_layout()
-    return _save(fig, "fig4_rule_lift")
+    return _save(fig, "fig5_rule_lift")
 
 
 def order_strength(orders):
@@ -219,10 +328,10 @@ def order_strength(orders):
         axis.grid(axis="x", visible=False)
     axes[0].set_ylabel("share of pairs (%)")
     fig.tight_layout()
-    return _save(fig, "fig5_order_strength")
+    return _save(fig, "fig6_order_strength")
 
 
-def model_comparison(summary, baseline, name="fig7_model_comparison"):
+def model_comparison(summary, baseline, name="fig8_model_comparison"):
     """Hit rate and NDCG with 95 percent bootstrap intervals."""
     ordered = summary.sort_values("hit_rate")
     fig, axes = plt.subplots(1, 2, figsize=(10, 0.42 * len(ordered) + 1.2),
@@ -297,7 +406,7 @@ def hit_rate_by_group(table, models, title, xlabel, name):
     return _save(fig, name)
 
 
-def tuning_heatmap(grid, rank, name="fig6_tuning"):
+def tuning_heatmap(grid, rank, name="fig7_tuning"):
     """Validation hit rate of implicit ALS over reg and alpha.
 
     Parameters
@@ -350,7 +459,7 @@ def tuning_heatmap(grid, rank, name="fig6_tuning"):
     return _save(fig, name)
 
 
-def rule_reliability(rules, name="fig9_rule_reliability"):
+def rule_reliability(rules, name="fig10_rule_reliability"):
     """Share of rules passing each reliability criterion, by scope.
 
     Parameters
@@ -389,7 +498,7 @@ def rule_reliability(rules, name="fig9_rule_reliability"):
     return _save(fig, name)
 
 
-def evaluation_views(views, models, name="fig10_evaluation_views"):
+def evaluation_views(views, models, name="fig11_evaluation_views"):
     """Hit rate of each model under several ways of averaging.
 
     Parameters
@@ -424,7 +533,7 @@ def evaluation_views(views, models, name="fig10_evaluation_views"):
     return _save(fig, name)
 
 
-def protocol_comparison(table, models, name="fig11_protocols"):
+def protocol_comparison(table, models, name="fig12_protocols"):
     """Dot chart of each model's hit rate under each protocol.
 
     One row per protocol, one dot per model on a shared hit-rate
