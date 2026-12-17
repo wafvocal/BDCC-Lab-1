@@ -8,6 +8,10 @@ those patterns hold up under stricter tests.
 The full report, with methods, figures and references, is in `main.ipynb`.
 `main.html` is a static copy that opens in any browser.
 
+This is the version submitted for the course. The project continues, with
+stricter evaluation and statistics, in
+[coursera-next-course-recommender](https://github.com/wafvocal/coursera-next-course-recommender).
+
 ## Findings
 
 After duplicate rows and 5,828 reviewer names shared by several people are
