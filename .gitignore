@@ -1,4 +1,17 @@
+# Jupyter and Python
 .ipynb_checkpoints/
 __pycache__/
+*.pyc
+
+# Data and intermediate tables never go in the repository
+*.parquet
+*.csv
+*.tsv
+*.json
 work/
 work_mine/
+nextcourse-*/
+spark-warehouse/
+metastore_db/
+derby.log
+checkpoints/
