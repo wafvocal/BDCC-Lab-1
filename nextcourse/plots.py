@@ -122,7 +122,7 @@ def data_profile(copies, ratings, yearly, course_counts, top_share):
                        xytext=(8, -14), textcoords="offset points",
                        fontsize=8.5, color=INK)
     fig.tight_layout()
-    return _save(fig, "fig2_data_profile")
+    return _save(fig, "fig02_data_profile")
 
 
 def shared_names(per_count, caps):
@@ -161,7 +161,7 @@ def shared_names(per_count, caps):
                           va="top", fontsize=8, color=INK_SOFT,
                           xytext=(3, 0), textcoords="offset points")
     fig.tight_layout()
-    return _save(fig, "fig3_shared_names")
+    return _save(fig, "fig03_shared_names")
 
 
 def history_lengths(lengths):
@@ -177,7 +177,7 @@ def history_lengths(lengths):
                   va="bottom", fontsize=8, color=INK_SOFT,
                   xytext=(0, 2), textcoords="offset points")
     fig.tight_layout()
-    return _save(fig, "fig4_history_lengths")
+    return _save(fig, "fig04_history_lengths")
 
 
 def rule_lift(rules, n_baskets):
@@ -206,7 +206,7 @@ def rule_lift(rules, n_baskets):
     axis.set_ylabel("lift (log)")
     axis.legend(loc="lower left")
     fig.tight_layout()
-    return _save(fig, "fig5_rule_lift")
+    return _save(fig, "fig05_rule_lift")
 
 
 def order_strength(orders):
@@ -223,10 +223,10 @@ def order_strength(orders):
         axis.grid(axis="x", visible=False)
     axes[0].set_ylabel("share of pairs (%)")
     fig.tight_layout()
-    return _save(fig, "fig6_order_strength")
+    return _save(fig, "fig06_order_strength")
 
 
-def model_comparison(summary, baseline, name="fig8_model_comparison"):
+def model_comparison(summary, baseline, name="fig08_model_comparison"):
     """Hit rate and NDCG with 95 percent bootstrap intervals."""
     ordered = summary.sort_values("hit_rate")
     fig, axes = plt.subplots(1, 2, figsize=(10, 0.42 * len(ordered) + 1.2),
@@ -301,7 +301,7 @@ def hit_rate_by_group(table, models, title, xlabel, name):
     return _save(fig, name)
 
 
-def tuning_heatmap(grid, rank, name="fig7_tuning"):
+def tuning_heatmap(grid, rank, name="fig07_tuning"):
     """Validation hit rate of implicit ALS over reg and alpha.
 
     Parameters
